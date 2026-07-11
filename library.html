@@ -151,6 +151,19 @@ footer a:hover{ border-color:var(--teal); background:rgba(84,200,192,.08); }
     radial-gradient(ellipse at center, transparent 55%, rgba(0,0,0,.5) 100%);
 }
 
+/* portrait phones: single centered footer row, no desktop chrome */
+@media (max-width:720px) and (orientation:portrait){
+  footer{ justify-content:center; }
+  footer > div:first-child{ display:none; }   /* keyboard hints: desktop talk */
+  footer > div:last-child{
+    width:100%; display:flex; flex-wrap:wrap; align-items:center;
+    justify-content:center; gap:1.2vmin 4vmin;
+  }
+  #stage{ padding-bottom:max(14vmin, 76px); } /* keep the badge clear of the footer */
+  #detail{ margin-top:calc(4.5vmin * var(--card-scale)); width:92vw; }
+  .nav{ display:none; }                       /* fling/tap replaces the arrows */
+}
+
 @media (prefers-reduced-motion: reduce){
   *, *::before, *::after{
     animation-duration:.01ms !important; animation-iteration-count:1 !important;

@@ -5,66 +5,16 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>FloppyStation</title>
 <!--
-  Landing splash. One job: collect a click (which unlocks audio for the
-  boot cinematic), then hand off to boot.html?then=library.html with a
-  randomly chosen keyed disk. Refreshing the root always re-boots.
+  Root = the boot sequence. This page just picks a random keyed disk and
+  hands straight off to boot.html, which shows its own INSERT DISK gate
+  (the click there is what unlocks audio) and then lands on library.html.
 -->
-<style>
-:root{ --ink:#ece8df; --mut:#716d66; --teal:#54c8c0; --tealDim:#6fa8a3; --bg:#0a0908; }
-*{ margin:0; padding:0; box-sizing:border-box; }
-html,body{ height:100%; }
-body{
-  background:var(--bg); color:var(--ink); cursor:pointer;
-  font:500 1em ui-monospace, Consolas, "Courier New", monospace;
-  font-size:max(1.6vmin, 11px);
-  overflow:hidden; -webkit-font-smoothing:antialiased;
-  user-select:none; -webkit-user-select:none;
-  display:flex; align-items:center; justify-content:center;
-}
-main{ text-align:center; animation:in 1.2s ease-out both; }
-@keyframes in{ from{ opacity:0; } }
-.mark{ font:italic 700 max(5vmin, 30px) Georgia, "Times New Roman", serif; }
-.sub{ margin-top:1vmin; color:var(--mut); letter-spacing:.42em; padding-left:.42em;
-  font-size:max(1.5vmin, 10px); text-transform:uppercase; }
-.eject{ margin:7vmin auto 0; width:max(11vmin, 74px); height:max(11vmin, 74px);
-  border:1px solid rgba(160,150,130,.3); display:flex; align-items:center;
-  justify-content:center; font-size:max(4vmin, 27px); color:var(--teal);
-  animation:pulse 2.4s ease-in-out infinite; }
-@keyframes pulse{ 0%,100%{ opacity:.55; } 50%{ opacity:1; } }
-.cta{ margin-top:3.2vmin; letter-spacing:.34em; padding-left:.34em;
-  font-size:max(1.6vmin, 12px); color:var(--ink); }
-.hint{ margin-top:1.6vmin; color:var(--mut); letter-spacing:.28em; padding-left:.28em;
-  font-size:max(1.3vmin, 10px); }
-.skip{ position:fixed; bottom:3vmin; left:0; right:0; text-align:center; }
-.skip a{ color:var(--tealDim); text-decoration:none; letter-spacing:.24em;
-  font-size:max(1.35vmin, 10px); }
-.skip a:hover{ color:var(--teal); }
-:focus-visible{ outline:2px solid var(--teal); outline-offset:2px; }
-#crt{ position:fixed; inset:0; pointer-events:none;
-  background:
-    repeating-linear-gradient(0deg, rgba(0,0,0,.16) 0 1px, transparent 1px 3px),
-    radial-gradient(ellipse at center, transparent 55%, rgba(0,0,0,.5) 100%);
-}
-@media (prefers-reduced-motion: reduce){
-  *, *::before, *::after{ animation-duration:.01ms !important; animation-iteration-count:1 !important; }
-}
-</style>
+<style>html,body{ height:100%; margin:0; background:#0a0908; }</style>
 </head>
 <body>
-<main>
-  <div class="mark">FloppyStation</div>
-  <div class="sub">Thanuka Computer Entertainment</div>
-  <div class="eject" aria-hidden="true">&#x23CF;</div>
-  <div class="cta">INSERT DISK &mdash; CLICK TO BOOT</div>
-  <div class="hint">BEST WITH SOUND ON</div>
-</main>
-<div class="skip"><a href="library.html" id="skip">SKIP TO GAME LIBRARY &#x25B8;</a></div>
-<div id="crt"></div>
-
 <script>
 (function(){
 "use strict";
-/* the four disks that physically exist - each boot "inserts" one */
 var KEYED = [
   ['Need For Speed Most Wanted Remaster Edition', '4CDA-3CF4'],
   ['Final Fantasy I',   '99BE-48E5'],
@@ -74,23 +24,14 @@ var KEYED = [
 var LIB = ['Need For Speed Most Wanted Remaster Edition',
   'Final Fantasy I', 'Final Fantasy II', 'Final Fantasy III',
   'Final Fantasy IV', 'Final Fantasy V', 'Final Fantasy VI'];
-
-function boot(){
-  var pick = KEYED[Math.floor(Math.random() * KEYED.length)];
-  location.href = 'boot.html?state=boot'
-    + '&game='    + encodeURIComponent(pick[0])
-    + '&serial='  + encodeURIComponent(pick[1])
-    + '&library=' + encodeURIComponent(LIB.join('|'))
-    + '&then=library.html';
-}
-document.body.addEventListener('click', function(e){
-  if (e.target.closest('a')) return;       /* the skip link stays a link */
-  boot();
-});
-addEventListener('keydown', function(e){
-  if (e.key === 'Enter' || e.key === ' '){ boot(); e.preventDefault(); }
-});
+var pick = KEYED[Math.floor(Math.random() * KEYED.length)];
+location.replace('boot.html?state=boot'
+  + '&game='    + encodeURIComponent(pick[0])
+  + '&serial='  + encodeURIComponent(pick[1])
+  + '&library=' + encodeURIComponent(LIB.join('|'))
+  + '&then=library.html');
 })();
 </script>
+<noscript><a href="library.html" style="color:#54c8c0">Game library</a></noscript>
 </body>
 </html>

@@ -513,6 +513,35 @@ body[data-state="unknown"] #loader{ display:none; }
   animation: fadeIn var(--u-hint-d) ease var(--u-hint) both;
 }
 
+/* ── web click-gate (JS injects #gate only when &then= is present).
+     While gated, every stage animation is frozen at frame 0 so the
+     cinematic starts fresh from the click. ─────────────────────────── */
+body[data-gated]{ cursor:pointer; }
+body[data-gated] #stage, body[data-gated] #stage *{ animation-play-state:paused !important; }
+#gate{
+  position:fixed; inset:0; z-index:45; background:#0a0908;
+  display:flex; flex-direction:column; align-items:center; justify-content:center;
+  text-align:center; transition:opacity .45s ease;
+}
+.gMark{ font:italic 700 max(5vmin, 30px) Georgia, "Times New Roman", serif; color:#ece8df; }
+.gEject{
+  margin-top:6vmin; width:max(10vmin, 70px); height:max(10vmin, 70px);
+  border:1px solid rgba(160,150,130,.3); display:flex; align-items:center;
+  justify-content:center; font-size:max(3.6vmin, 24px); color:#54c8c0;
+  animation:gatePulse 2.4s ease-in-out infinite;
+}
+@keyframes gatePulse{ 0%,100%{ opacity:.55; } 50%{ opacity:1; } }
+.gCta{ margin-top:3vmin; font:500 max(1.6vmin, 12px) ui-monospace, Consolas, "Courier New", monospace;
+  color:#ece8df; letter-spacing:.34em; padding-left:.34em; }
+.gHint{ margin-top:1.6vmin; font:500 max(1.3vmin, 10px) ui-monospace, Consolas, "Courier New", monospace;
+  color:#716d66; letter-spacing:.28em; padding-left:.28em; }
+.gSkip{
+  position:absolute; bottom:3vmin; left:0; right:0; text-align:center;
+  font:500 max(1.35vmin, 10px) ui-monospace, Consolas, "Courier New", monospace;
+  color:#6fa8a3; text-decoration:none; letter-spacing:.24em; cursor:pointer;
+}
+.gSkip:hover{ color:#54c8c0; }
+
 /* ── prefers-reduced-motion: skip the cinematic entirely ────────── */
 @media (prefers-reduced-motion: reduce){
   *, *::before, *::after{ animation:none !important; transition:none !important; }
@@ -619,6 +648,20 @@ body[data-state="unknown"] #loader{ display:none; }
   var reduced = false;
   try { reduced = matchMedia('(prefers-reduced-motion: reduce)').matches; } catch(e){}
 
+  /* ── web handoff + click gate ───────────────────────────────────
+     &then=<relative url> marks the web flow (the real DiskLauncher
+     never passes it - its kiosk window is killed externally, and its
+     Brave flag already allows audio without a gesture). On the web a
+     click is the only way browsers allow sound, so the cinematic
+     waits behind an INSERT DISK gate and the whole timeline - CSS
+     animations, JS cues, audio - starts from that click instead of
+     page load. Relative URLs only, so a shared link can't bounce
+     visitors to an arbitrary site. */
+  var thenUrl = qp.get('then');
+  if (thenUrl && (thenUrl.indexOf(':') >= 0 || thenUrl.indexOf('//') === 0)) thenUrl = null;
+  var gated = !!thenUrl;
+  if (gated) document.body.setAttribute('data-gated', '1');
+
   function T(name){                 /* read a :root timeline var, in seconds */
     try{
       var v = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
@@ -631,22 +674,6 @@ body[data-state="unknown"] #loader{ display:none; }
   }
 
   var sndStep = null, sndOk = null; /* assigned once audio is up */
-
-  /* ── optional web handoff: &then=<relative url> ─────────────────
-     Navigates there once the sequence lands (the real DiskLauncher
-     never passes it - it kills the kiosk window itself at ~13s).
-     Relative URLs only, so a shared link can't bounce visitors to
-     an arbitrary site. */
-  var thenUrl = qp.get('then');
-  if (thenUrl && (thenUrl.indexOf(':') >= 0 || thenUrl.indexOf('//') === 0)) thenUrl = null;
-  if (thenUrl){
-    var tGo = reduced ? 2.5 : (state === 'unknown' ? 8 : 13.2);
-    after(tGo, function(){
-      document.body.style.transition = 'opacity .6s ease';
-      document.body.style.opacity = '0';
-    });
-    after(tGo + .65, function(){ location.replace(thenUrl); });
-  }
 
   /* ── the game shelf: library, procedural card art, auto-scroll ── */
   var LIB_DEFAULT = [
@@ -746,7 +773,52 @@ body[data-state="unknown"] #loader{ display:none; }
       if (sndOk) sndOk();
     });
   }
-  if (state === 'boot'){ try{ buildLoader(); }catch(e){} }
+  /* Everything time-based hangs off this: called at page load for the
+     kiosk (exactly the old behavior), or from the gate click on the web
+     with pageT0 reset so cues line up with the just-resumed animations. */
+  function startCinematic(){
+    if (thenUrl){
+      var tGo = reduced ? 2.5 : (state === 'unknown' ? 8 : 13.2);
+      after(tGo, function(){
+        document.body.style.transition = 'opacity .6s ease';
+        document.body.style.opacity = '0';
+      });
+      after(tGo + .65, function(){ location.replace(thenUrl); });
+    }
+    if (state === 'boot'){ try{ buildLoader(); }catch(e){} }
+  }
+
+  if (gated){
+    var gate = document.createElement('div');
+    gate.id = 'gate';
+    gate.innerHTML =
+      '<div class="gMark">FloppyStation</div>' +
+      '<div class="gEject" aria-hidden="true">⏏</div>' +
+      '<div class="gCta">INSERT DISK — CLICK TO BOOT</div>' +
+      '<div class="gHint">BEST WITH SOUND ON</div>' +
+      '<a class="gSkip" href="library.html">SKIP TO GAME LIBRARY ▸</a>';
+    document.body.appendChild(gate);
+    var go = function(e){
+      if (e && e.target && e.target.closest && e.target.closest('a')) return;
+      if (!document.body.hasAttribute('data-gated')) return;
+      pageT0 = performance.now();
+      document.body.removeAttribute('data-gated');
+      gate.style.opacity = '0';
+      setTimeout(function(){ if (gate.parentNode) gate.parentNode.removeChild(gate); }, 500);
+      startCinematic();
+      /* the same click resumes audio; arm() (below) schedules the cues
+         against the pageT0 we just reset */
+      try{ if (ctx) ctx.resume().then(arm, function(){}); }catch(err){}
+    };
+    /* pointerdown, not click: it fires first, so pageT0 is already reset
+       when the audio section's own once-listener resumes the context */
+    gate.addEventListener('pointerdown', go);
+    addEventListener('keydown', function(e){
+      if (e.key === 'Enter' || e.key === ' '){ go(); e.preventDefault(); }
+    });
+  } else {
+    startCinematic();
+  }
 
   if (reduced) return;                /* no audio, no scheduled cinematics */
 
@@ -962,6 +1034,7 @@ body[data-state="unknown"] #loader{ display:none; }
 
     var scheduled = false;
     var arm = function(){
+      if (document.body.hasAttribute('data-gated')) return; /* wait for the gate */
       if (scheduled || !ctx || ctx.state !== 'running') return;
       scheduled = true;
       try{ (state === 'boot') ? scheduleBoot() : scheduleUnknown(); }catch(e){}
