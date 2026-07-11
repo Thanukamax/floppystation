@@ -4,6 +4,7 @@
 // No install, no network access, nothing written to disk.
 
 import indexHtml from "../index.html" with { type: "text" };
+import libraryHtml from "../library.html" with { type: "text" };
 import bootHtml from "../boot.html" with { type: "text" };
 
 const html = (body: string) =>
@@ -14,6 +15,7 @@ const server = Bun.serve({
   fetch(req) {
     const path = new URL(req.url).pathname;
     if (path === "/" || path === "/index.html") return html(indexHtml);
+    if (path === "/library.html") return html(libraryHtml);
     if (path === "/boot.html") return html(bootHtml);
     return new Response("NO DISK", { status: 404 });
   },

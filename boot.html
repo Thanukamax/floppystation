@@ -632,6 +632,22 @@ body[data-state="unknown"] #loader{ display:none; }
 
   var sndStep = null, sndOk = null; /* assigned once audio is up */
 
+  /* ── optional web handoff: &then=<relative url> ─────────────────
+     Navigates there once the sequence lands (the real DiskLauncher
+     never passes it - it kills the kiosk window itself at ~13s).
+     Relative URLs only, so a shared link can't bounce visitors to
+     an arbitrary site. */
+  var thenUrl = qp.get('then');
+  if (thenUrl && (thenUrl.indexOf(':') >= 0 || thenUrl.indexOf('//') === 0)) thenUrl = null;
+  if (thenUrl){
+    var tGo = reduced ? 2.5 : (state === 'unknown' ? 8 : 13.2);
+    after(tGo, function(){
+      document.body.style.transition = 'opacity .6s ease';
+      document.body.style.opacity = '0';
+    });
+    after(tGo + .65, function(){ location.replace(thenUrl); });
+  }
+
   /* ── the game shelf: library, procedural card art, auto-scroll ── */
   var LIB_DEFAULT = [
     'Need For Speed Most Wanted Remaster',
