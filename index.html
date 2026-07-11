@@ -1,0 +1,431 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FloppyStation — Game Library</title>
+<!--
+  FloppyStation Library — an infinite roulette shelf of the collection.
+  Companion piece to DiskLauncher's ui/boot.html; shares its design system
+  (Georgia serif wordmark, ui-monospace system text, warm-black CRT,
+  floppy-sleeve cards). Single self-contained file: no network, no deps.
+
+  Controls: Left/Right arrows · mouse wheel · click a sleeve · touch fling.
+  The shelf wraps forever - card 14 rolls straight back into card 1.
+-->
+<style>
+:root{
+  --ink:#ece8df; --ink2:#e6e2d8; --mut:#716d66; --mut2:#575349;
+  --teal:#54c8c0; --tealDim:#6fa8a3;
+  --gold:#f2c230; --red:#e0503a;
+  --bg:#0a0908; --edge:#0d0c0a;
+  --pitch:19.4vmin;            /* card 17vmin + gap 2.4vmin */
+  --card-scale:1;              /* phones bump this; scales sleeve internals too */
+  --step:.26s;                 /* one wheel step; fast enough to spam */
+  --ease:cubic-bezier(.22,.61,.36,1);
+}
+/* portrait phones: vmin collapses to ~4px, so double the card unit and
+   give every text size a pixel floor (set on each rule below) */
+@media (max-width:720px) and (orientation:portrait){
+  :root{ --pitch:38.8vmin; --card-scale:2; }
+}
+*{ margin:0; padding:0; box-sizing:border-box; }
+html,body{ height:100%; }
+body{
+  background:var(--bg); color:var(--ink);
+  font:500 1em ui-monospace, Consolas, "Courier New", monospace;
+  font-size:max(1.6vmin, 11px);
+  overflow:hidden; -webkit-font-smoothing:antialiased;
+  user-select:none; -webkit-user-select:none;
+  touch-action:none;                /* the fling gesture owns the surface */
+}
+:focus-visible{ outline:2px solid var(--teal); outline-offset:2px; }
+
+/* ── frame chrome ─────────────────────────────────────────────── */
+header{
+  position:fixed; top:0; left:0; right:0; z-index:5;
+  display:flex; justify-content:space-between; align-items:baseline;
+  padding:2.6vmin 3.4vmin 1.4vmin;
+  border-bottom:1px solid rgba(160,150,130,.12);
+}
+.mark{ font:italic 700 max(2.4vmin, 17px) Georgia, "Times New Roman", serif; letter-spacing:.02em; }
+.mark span{ color:var(--tealDim); font:500 max(1.5vmin, 10px) ui-monospace, Consolas, monospace;
+  letter-spacing:.3em; margin-left:1.4vmin; vertical-align:.25vmin; }
+.hRight{ color:var(--mut); letter-spacing:.28em; font-size:max(1.4vmin, 10px); }
+
+footer{
+  position:fixed; bottom:0; left:0; right:0; z-index:5;
+  display:flex; justify-content:space-between; align-items:center;
+  padding:1.6vmin 3.4vmin 2.4vmin; color:#8a857c;
+  letter-spacing:.24em; font-size:max(1.35vmin, 10px);
+}
+footer a{ color:var(--tealDim); text-decoration:none; letter-spacing:.24em; }
+footer a:hover{ color:var(--teal); }
+#mute{ background:none; border:none; color:#8a857c; cursor:pointer;
+  font:inherit; letter-spacing:.24em; padding:.6vmin 0; transition:color .18s ease; }
+#mute:hover{ color:var(--ink2); }
+
+/* ── the wheel ────────────────────────────────────────────────── */
+#stage{ position:fixed; inset:0; display:flex; flex-direction:column;
+  justify-content:center; align-items:center; padding-top:2vmin; }
+#shelfWrap{ position:relative; width:100%; height:calc(30vmin * var(--card-scale)); }
+#glow{
+  position:absolute; left:50%; top:50%; width:60vmin; height:34vmin;
+  transform:translate(-50%,-50%);
+  background:radial-gradient(closest-side, var(--selGlow, rgba(84,200,192,.12)), transparent 70%);
+  transition:background .4s ease; pointer-events:none;
+}
+.shelfLbl{
+  position:absolute; top:-2.2vmin; left:50%; transform:translateX(-50%);
+  color:var(--mut); letter-spacing:.42em; padding-left:.42em; font-size:max(1.5vmin, 10px);
+}
+#wheel{ position:absolute; inset:0; }
+.card{
+  position:absolute; left:50%; top:50%;
+  width:17vmin; height:17vmin; margin:-8.5vmin 0 0 -8.5vmin;
+  overflow:hidden; cursor:pointer;
+  border:.3vmin solid var(--edge);
+  box-shadow:inset .3vmin .5vmin 1.3vmin rgba(255,255,255,.22),
+             inset -.6vmin -.8vmin 1.6vmin rgba(0,0,0,.45),
+             0 .8vmin 2.4vmin rgba(0,0,0,.55);
+  -webkit-box-reflect:below .7vmin linear-gradient(transparent 68%, rgba(255,255,255,.10));
+  transition:transform var(--step) var(--ease), opacity var(--step) var(--ease),
+             border-color var(--step) ease, filter var(--step) ease;
+  will-change:transform, opacity;
+}
+.card.snap{ transition:none !important; }
+.card.on{ border-color:var(--teal); z-index:2;
+  box-shadow:inset .3vmin .5vmin 1.3vmin rgba(255,255,255,.22),
+             inset -.6vmin -.8vmin 1.6vmin rgba(0,0,0,.45),
+             0 0 3.6vmin var(--selGlow, rgba(84,200,192,.35)),
+             0 .8vmin 2.4vmin rgba(0,0,0,.55); }
+.fCut{ position:absolute; top:0; right:0; width:3vmin; height:3vmin;
+  background:var(--bg); clip-path:polygon(0 0, 100% 0, 100% 100%); }
+.fShutter{ position:absolute; top:.9vmin; left:50%; transform:translateX(-50%);
+  width:8.2vmin; height:2.6vmin; background:#241209; border-radius:.15vmin; }
+.fSlot{ position:absolute; top:.55vmin; right:1.1vmin; width:1.7vmin; height:1.5vmin;
+  background:#40230e; border-radius:.3vmin; }
+.fLabel{ position:absolute; left:1.4vmin; right:1.4vmin; bottom:1.2vmin; top:5vmin;
+  background:#efe9db; border-radius:.3vmin; padding:1vmin 1.1vmin;
+  box-shadow:0 .15vmin .4vmin rgba(0,0,0,.35); }
+.fTitle{ font:500 1.2vmin/1.5 ui-monospace, Consolas, "Courier New", monospace;
+  text-transform:uppercase; letter-spacing:.03em; color:#2a2622; text-align:left;
+  display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+.fLine{ display:block; height:.45vmin; border-radius:.2vmin; margin-top:.9vmin; }
+.fLine2{ width:62%; }
+.fWp{ position:absolute; left:1.1vmin; bottom:1.9vmin; width:1vmin; height:1vmin;
+  background:#0a0908; border-radius:.15vmin; }
+
+/* ── detail panel ─────────────────────────────────────────────── */
+#detail{ margin-top:calc(6vmin * var(--card-scale)); width:min(72vmin, 92vw); text-align:center; }
+#dInner{ animation:matIn .45s var(--ease) both; }
+#dInner.re{ animation:none; }
+@keyframes matIn{ from{ opacity:0; transform:translateY(1.2vmin); filter:blur(4px); } }
+.dTitle{ font:600 max(3vmin, 21px) Georgia, "Times New Roman", serif; color:var(--ink2);
+  text-wrap:balance; letter-spacing:.015em; }
+.dMeta{ margin-top:1.2vmin; color:#8a857c; letter-spacing:.24em; font-size:max(1.4vmin, 10px);
+  text-transform:uppercase; }
+.dDesc{ margin:1.8vmin auto 0; max-width:min(58vmin, 86vw); color:#b8b2a6;
+  font-size:max(1.55vmin, 13px); line-height:1.75; letter-spacing:.04em; }
+.badge{ display:inline-block; margin-top:2.2vmin; padding:.7vmin 1.6vmin;
+  border:1px solid; letter-spacing:.3em; padding-left:1.9vmin; font-size:max(1.3vmin, 10px); }
+.badge.keyed{ color:var(--teal); border-color:rgba(84,200,192,.4); }
+.badge.pending{ color:var(--gold); border-color:rgba(242,194,48,.35); }
+.badge.none{ color:var(--mut); border-color:rgba(160,150,130,.25); }
+
+/* ── nav arrows ───────────────────────────────────────────────── */
+.nav{ position:fixed; top:50%; transform:translateY(-90%); z-index:6;
+  background:none; border:1px solid rgba(160,150,130,.22); color:var(--mut);
+  width:max(5vmin, 44px); height:max(5vmin, 44px); cursor:pointer; font-size:max(2vmin, 15px);
+  transition:color .18s ease, border-color .18s ease, background .18s ease; }
+.nav:hover{ color:var(--ink); border-color:rgba(160,150,130,.5); background:rgba(255,255,255,.03); }
+.nav:active{ background:rgba(255,255,255,.06); }
+#prev{ left:3.4vmin; } #next{ right:3.4vmin; }
+
+/* ── CRT overlay ──────────────────────────────────────────────── */
+#crt{ position:fixed; inset:0; z-index:9; pointer-events:none;
+  background:
+    repeating-linear-gradient(0deg, rgba(0,0,0,.16) 0 1px, transparent 1px 3px),
+    radial-gradient(ellipse at center, transparent 55%, rgba(0,0,0,.5) 100%);
+}
+
+@media (prefers-reduced-motion: reduce){
+  *, *::before, *::after{
+    animation-duration:.01ms !important; animation-iteration-count:1 !important;
+    transition-duration:.01ms !important;
+  }
+}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="mark">FloppyStation<span>GAME LIBRARY</span></div>
+  <div class="hRight" id="hStats">— TITLES · — DISKS CUT</div>
+</header>
+
+<div id="stage">
+  <div id="shelfWrap">
+    <div id="glow"></div>
+    <div class="shelfLbl">GAME LIBRARY</div>
+    <div id="wheel" role="listbox" aria-label="Game library"></div>
+  </div>
+  <div id="detail" aria-live="polite">
+    <div id="dInner">
+      <div class="dTitle" id="dTitle"></div>
+      <div class="dMeta" id="dMeta"></div>
+      <p class="dDesc" id="dDesc"></p>
+      <span class="badge" id="dBadge"></span>
+    </div>
+  </div>
+</div>
+
+<button class="nav" id="prev" aria-label="Previous game">&#x25C0;</button>
+<button class="nav" id="next" aria-label="Next game">&#x25B6;</button>
+
+<footer>
+  <div>&#x2190; &#x2192; SPIN &nbsp;&middot;&nbsp; CLICK A DISK &nbsp;&middot;&nbsp; FLING TO ROULETTE</div>
+  <div><span id="counter">01 / 01</span>&nbsp;&nbsp;&nbsp;
+    <button id="mute" aria-label="Toggle sound">SOUND: ON</button>&nbsp;&nbsp;&nbsp;
+    <a href="boot.html?state=boot&amp;game=Final%20Fantasy%20III&amp;serial=CF98-4CC6&amp;library=Need%20For%20Speed%20Most%20Wanted%20Remaster%20Edition%7CFinal%20Fantasy%20I%7CFinal%20Fantasy%20II%7CFinal%20Fantasy%20III%7CFinal%20Fantasy%20IV%7CFinal%20Fantasy%20V%7CFinal%20Fantasy%20VI">BOOT DEMO &#x25B8;</a></div>
+</footer>
+
+<div id="crt"></div>
+
+<script>
+(function(){
+"use strict";
+
+/* ── the collection ─────────────────────────────────────────────
+   status: 'keyed'   = a physical floppy is cut for it (serial shown)
+           'pending' = slot reserved, waiting on a healthy disk
+           'none'    = installed, no disk key yet                    */
+var GAMES = [
+  { t:'Need For Speed: Most Wanted', meta:'2005 · Racing', status:'keyed', serial:'4CDA-3CF4',
+    d:'The Blacklist runs Rockport. Fifteen street racers between you and the top spot, one borrowed BMW, and a police force with a personal grudge. The remaster keeps the cheese, sharpens the chrome.' },
+  { t:'Final Fantasy I', meta:'1987 · JRPG · Pixel Remaster', status:'keyed', serial:'99BE-48E5',
+    d:'Four Warriors of Light, four dim crystals, and the game that saved Square from bankruptcy. Where the whole genre started - rebuilt pixel-perfect with a rearranged Uematsu score.' },
+  { t:'Final Fantasy II', meta:'1988 · JRPG · Pixel Remaster', status:'keyed', serial:'C401-B981',
+    d:'The black sheep with no levels: you get better at what you actually do, swords by swinging, spells by casting. An empire burns your hometown; a rebellion adopts you. Weird, bold, worth it.' },
+  { t:'Final Fantasy III', meta:'1990 · JRPG · Pixel Remaster', status:'keyed', serial:'CF98-4CC6',
+    d:'The job system arrives. Swap freely between Warrior, Black Mage, Dragoon and a dozen more mid-adventure while the Cloud of Darkness waits at the end of the deepest final stretch in the series.' },
+  { t:'Final Fantasy IV', meta:'1991 · JRPG · Pixel Remaster', status:'pending',
+    d:'A dark knight follows one bad order too many and spends the whole game earning his redemption. Introduced Active Time Battles and killing off party members for drama. The series grows up.' },
+  { t:'Final Fantasy V', meta:'1992 · JRPG · Pixel Remaster', status:'pending',
+    d:'The job system, perfected - 22 classes you can stack and mix into broken combinations. Underneath the goofy pirates-and-chocobos tone hides the deepest battle system in the pixel era.' },
+  { t:'Final Fantasy VI', meta:'1994 · JRPG · Pixel Remaster', status:'pending',
+    d:'An opera scene, a ruined world, and Kefka - the rare villain who actually wins halfway through. Fourteen playable characters and the strongest story of the 2D era. Many say the peak, full stop.' },
+  { t:'Black Myth: Wukong', meta:'2024 · Action', status:'none',
+    d:'The Monkey King retold as a soulslike spectacle - Journey to the West with transformation stances, seventy-two arts, and boss fights that look like a painted scroll come alive.' },
+  { t:'NieR Replicant ver.1.22…', meta:'2021 · Action RPG', status:'none',
+    d:'A brother trying to cure his sister in a world that quietly ended long ago. Cavia’s cult classic rebuilt: faster combat, the same gut-punch endings, and a soundtrack people get tattoos of.' },
+  { t:'NieR: Automata', meta:'2017 · Action RPG', status:'none',
+    d:'Androids 2B and 9S fight machine lifeforms for a humanity that may not deserve it. Platinum combat, five endings deep, and route E is one of the most generous tricks any game has pulled.' },
+  { t:'Dark Souls', meta:'2011 · Action RPG', status:'none',
+    d:'Lordran doesn’t explain itself and doesn’t forgive. Every shortcut kicked open is a small victory, every bonfire a sigh of relief. The template half the industry has been chasing since.' },
+  { t:'Bayonetta', meta:'2009 · Action', status:'none',
+    d:'A witch with guns in her heels dismantles all of Paradiso at 60 frames per second. Kamiya’s combo system is still the bar - stylish, absurd, and precise under all the glitter.' },
+  { t:'Tale of Immortal', meta:'2021 · Xianxia Sim', status:'none',
+    d:'Open-world cultivation sandbox: start as a mortal nobody, offend the wrong sect, eat the wrong spirit herb, die, restart, ascend. The full xianxia power fantasy in systems-driven form.' },
+  { t:'UNDER NIGHT IN-BIRTH II Sys:Celes', meta:'2024 · Fighting', status:'none',
+    d:'French Bread’s cult anime fighter, third round. The GRD meter turns every match into a tug-of-war under the actual fireballs - lab-monster deep, midnight-city stylish.' }
+];
+
+var N = GAMES.length;
+var keyed = GAMES.filter(function(g){ return g.status === 'keyed'; }).length;
+document.getElementById('hStats').textContent = N + ' TITLES · ' + keyed + ' DISKS CUT';
+
+var reduced = false;
+try { reduced = matchMedia('(prefers-reduced-motion: reduce)').matches; } catch(e){}
+
+/* ── procedural sleeve art (same palette + hash as boot.html) ── */
+var PAL = [
+  ['#e0503a', '#a72a1d', 'rgba(224,80,58,.35)',   'rgba(224,80,58,.55)',   'rgba(224,80,58,.35)'],
+  ['#35aaa3', '#217a74', 'rgba(53,170,163,.35)',  'rgba(53,170,163,.6)',   'rgba(53,170,163,.4)'],
+  ['#f2c230', '#c98f1a', 'rgba(242,194,48,.30)',  'rgba(154,111,18,.6)',   'rgba(154,111,18,.4)'],
+  ['#c9b8a3', '#8a8378', 'rgba(201,184,163,.30)', 'rgba(111,107,100,.6)',  'rgba(111,107,100,.4)']
+];
+function h32(s){
+  var h = 2166136261;
+  for (var i = 0; i < s.length; i++){ h ^= s.charCodeAt(i); h = (h * 16777619) >>> 0; }
+  return h;
+}
+
+var wheel = document.getElementById('wheel');
+var cards = [], prevD = [];
+var prevPi = -1;
+GAMES.forEach(function(g, i){
+  var c = document.createElement('div');
+  c.className = 'card'; c.setAttribute('role','option');
+  var pi = (h32(g.t) + i) % 4;
+  if (pi === prevPi) pi = (pi + 1) % 4;
+  prevPi = pi;
+  var p = PAL[pi];
+  c.style.background = 'linear-gradient(155deg,' + p[0] + ',' + p[1] + ')';
+  c.innerHTML =
+    '<b class="fCut"></b>' +
+    '<div class="fShutter"><b class="fSlot"></b></div>' +
+    '<div class="fLabel"><div class="fTitle"></div>' +
+      '<b class="fLine" style="background:' + p[3] + '"></b>' +
+      '<b class="fLine fLine2" style="background:' + p[4] + '"></b></div>' +
+    '<b class="fWp"></b>';
+  c.querySelector('.fTitle').textContent = g.t;
+  c._glow = p[2];
+  c.addEventListener('click', function(){ goTo(i); });
+  wheel.appendChild(c);
+  cards.push(c); prevD.push(null);
+});
+
+/* ── circular layout: shortest signed distance from selection ── */
+var VIS = 4;                      /* cards drawn either side of center */
+function cardScale(){
+  var v = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--card-scale'));
+  return isNaN(v) ? 1 : v;
+}
+addEventListener('resize', function(){ layout(); });
+var sel = 0;
+
+function layout(){
+  for (var i = 0; i < N; i++){
+    var d = (i - sel % N + N) % N;
+    if (d > N / 2) d -= N;
+    var c = cards[i];
+    var wrapped = prevD[i] !== null && Math.abs(d - prevD[i]) > N / 2;
+    if (wrapped) c.classList.add('snap');
+    var off = Math.abs(d);
+    c.style.transform =
+      'translateX(calc(' + d + ' * var(--pitch))) scale(' +
+      ((d === 0 ? 1.22 : (off === 1 ? .96 : .9)) * cardScale()) + ')';
+    c.style.opacity = off > VIS ? 0 : (d === 0 ? 1 : Math.max(.25, .8 - off * .14));
+    c.style.filter = d === 0 ? 'none' : 'saturate(.7) brightness(.8)';
+    c.style.pointerEvents = off > VIS ? 'none' : 'auto';
+    c.style.zIndex = String(N - off);
+    c.classList.toggle('on', d === 0);
+    c.setAttribute('aria-selected', d === 0 ? 'true' : 'false');
+    if (wrapped){ void c.offsetWidth; c.classList.remove('snap'); }
+    prevD[i] = d;
+  }
+  document.getElementById('glow').style.setProperty('--selGlow', cards[((sel % N) + N) % N]._glow);
+  document.documentElement.style.setProperty('--selGlow', cards[((sel % N) + N) % N]._glow);
+}
+
+/* ── detail panel: materialize on change, instant during a spin ── */
+var dInner = document.getElementById('dInner');
+function detail(){
+  var g = GAMES[((sel % N) + N) % N];
+  document.getElementById('dTitle').textContent = g.t;
+  document.getElementById('dMeta').textContent = g.meta.toUpperCase();
+  document.getElementById('dDesc').textContent = g.d;
+  var b = document.getElementById('dBadge');
+  b.className = 'badge ' + g.status;
+  b.textContent = g.status === 'keyed' ? 'DISK KEYED · ' + g.serial
+                : g.status === 'pending' ? 'DISK KEY PENDING'
+                : 'NO DISK CUT';
+  document.getElementById('counter').textContent =
+    String(((sel % N) + N) % N + 1).padStart(2, '0') + ' / ' + String(N).padStart(2, '0');
+  if (!reduced){
+    dInner.classList.add('re'); void dInner.offsetWidth; dInner.classList.remove('re');
+  }
+}
+
+/* ── sound: tiny synthesized shelf ticks (lazy, gesture-gated) ── */
+var muted = false;
+try { muted = localStorage.getItem('fsMute') === '1'; } catch(e){}
+var muteBtn = document.getElementById('mute');
+function muteLabel(){ muteBtn.textContent = 'SOUND: ' + (muted ? 'OFF' : 'ON'); }
+muteLabel();
+muteBtn.addEventListener('click', function(){
+  muted = !muted;
+  try { localStorage.setItem('fsMute', muted ? '1' : '0'); } catch(e){}
+  muteLabel();
+});
+var ctx = null;
+function tick(freq, vol, dur){
+  if (muted || reduced) return;
+  try{
+    if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)();
+    if (ctx.state === 'suspended') ctx.resume();
+    var t = ctx.currentTime;
+    var o = ctx.createOscillator(); o.type = 'square'; o.frequency.value = freq;
+    var g = ctx.createGain();
+    g.gain.setValueAtTime(vol, t);
+    g.gain.exponentialRampToValueAtTime(.0001, t + dur);
+    o.connect(g); g.connect(ctx.destination);
+    o.start(t); o.stop(t + dur + .02);
+  }catch(e){}
+}
+
+/* ── movement ──────────────────────────────────────────────────
+   sel is an unbounded integer; layout()/detail() reduce mod N, so
+   spinning right forever just keeps wrapping - the roulette.      */
+function step(dir){
+  sel += dir;
+  layout(); detail();
+  tick(1400, .05, .06);
+}
+function goTo(i){
+  var cur = ((sel % N) + N) % N;
+  var d = (i - cur + N) % N;
+  if (d > N / 2) d -= N;
+  if (d === 0) return;
+  sel += d;
+  layout(); detail();
+  tick(980, .06, .09);
+}
+
+/* fling: spin multiple steps with roulette deceleration */
+var spinTimers = [];
+function spin(steps, dir){
+  spinTimers.forEach(clearTimeout); spinTimers = [];
+  if (reduced){ sel += dir * steps; layout(); detail(); return; }
+  var total = Math.min(1800, 260 + steps * 140);   /* ms, capped */
+  for (var k = 1; k <= steps; k++)(function(k){
+    var tk = total * (1 - Math.pow(1 - k / steps, 0.5));
+    spinTimers.push(setTimeout(function(){ step(dir); }, tk));
+  })(k);
+  spinTimers.push(setTimeout(function(){ tick(620, .07, .22); }, total + 60));
+}
+
+document.getElementById('prev').addEventListener('click', function(){ step(-1); });
+document.getElementById('next').addEventListener('click', function(){ step(1); });
+addEventListener('keydown', function(e){
+  if (e.key === 'ArrowLeft'){ step(-1); e.preventDefault(); }
+  else if (e.key === 'ArrowRight'){ step(1); e.preventDefault(); }
+});
+
+/* wheel: accumulate delta so trackpads don't fire 10 steps a notch */
+var acc = 0, accT = 0;
+addEventListener('wheel', function(e){
+  e.preventDefault();
+  var now = performance.now();
+  if (now - accT > 300) acc = 0;
+  accT = now;
+  acc += (Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY);
+  if (Math.abs(acc) >= 60){ step(acc > 0 ? 1 : -1); acc = 0; }
+}, { passive:false });
+
+/* touch/pointer fling → roulette spin, velocity-based */
+var px = null, pt = 0, moved = 0;
+addEventListener('pointerdown', function(e){
+  if (e.target.closest('button, a')) return;
+  px = e.clientX; pt = performance.now(); moved = 0;
+});
+addEventListener('pointermove', function(e){
+  if (px === null) return;
+  moved = e.clientX - px;
+});
+addEventListener('pointerup', function(e){
+  if (px === null) return;
+  var dt = Math.max(1, performance.now() - pt);
+  var v = moved / dt;                       /* px per ms; sign = drag dir */
+  px = null;
+  if (Math.abs(moved) < 12) return;         /* that was a click, not a drag */
+  var steps = Math.min(N + 3, Math.max(1, Math.round(Math.abs(v) * 6)));
+  spin(steps, v < 0 ? 1 : -1);              /* drag left → shelf rolls right */
+});
+
+layout(); detail();
+})();
+</script>
+</body>
+</html>
